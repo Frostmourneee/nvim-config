@@ -127,6 +127,11 @@ require("nvim-tree").setup({
 -- opened and focused through <leader>j.
 pcall(vim.keymap.del, "n", "<leader>t")
 
+vim.keymap.set("n", "<leader>of", "<cmd>NvimTreeFindFile<CR>", {
+	silent = true,
+	desc = "Reveal current file in nvim-tree",
+})
+
 vim.keymap.set("n", "<leader>os", function()
 	require("features.config_tree").toggle_skills()
 end, {
