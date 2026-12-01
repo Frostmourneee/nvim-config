@@ -1,6 +1,12 @@
 vim.g.loaded_netrw = 1
 vim.g.loaded_netrwPlugin = 1
 
+-- Send yanks back to the terminal that owns an SSH session. Inside tmux, use
+-- tmux's clipboard provider so tmux performs the OSC 52 write itself.
+if vim.env.SSH_TTY or vim.env.SSH_CONNECTION then
+	vim.g.clipboard = vim.env.TMUX and "tmux" or "osc52"
+end
+
 vim.opt.confirm = true
 vim.opt.swapfile = true
 
