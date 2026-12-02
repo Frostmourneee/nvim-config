@@ -34,7 +34,7 @@ vim.opt.listchars = {
 }
 
 vim.opt.wrap = false
-vim.opt.scrolloff = 8
+vim.opt.scrolloff = 11
 
 vim.opt.foldmethod = "expr"
 vim.opt.foldexpr = "v:lua.vim.treesitter.foldexpr()"

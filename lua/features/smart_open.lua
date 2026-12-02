@@ -110,7 +110,54 @@ local function crosses_boundary(first, last, boundaries)
 	return false
 end
 
-function M.wrapped_url_under_cursor()
+local function trim_url_end(text, url_start, raw_end)
+	local url = text:sub(url_start, raw_end)
+	local wrapper = text:sub(url_start - 1, url_start - 1)
+	local removed_wrapper = false
+
+	local changed = true
+	while changed do
+		changed = false
+
+		if not removed_wrapper then
+			-- Strip likely sentence punctuation outside a prose/Markdown
+			-- wrapper. Once its closing delimiter is removed, punctuation
+			-- inside it remains part of the URL.
+			local without_punctuation = url:gsub("[},.;:!?]+$", "")
+			if without_punctuation ~= url then
+				url = without_punctuation
+				changed = true
+			end
+		end
+
+		-- Markdown and prose commonly wrap a URL in parentheses or brackets.
+		-- Only remove an unmatched closing delimiter so balanced URL path
+		-- characters, such as Function_(mathematics), remain intact.
+		for opening, closing in pairs({ ["("] = ")", ["["] = "]" }) do
+			if url:sub(-1) == closing then
+				local _, opening_count = url:gsub("%" .. opening, "")
+				local _, closing_count = url:gsub("%" .. closing, "")
+				if closing_count > opening_count then
+					url = url:sub(1, -2)
+					changed = true
+					if wrapper == opening then
+						removed_wrapper = true
+					end
+				end
+			end
+		end
+	end
+
+	-- A quote before the scheme and the same quote at the end belongs to the
+	-- surrounding prose, unlike an apostrophe contained in the URL itself.
+	if wrapper == "'" and url:sub(-1) == "'" then
+		url = url:sub(1, -2)
+	end
+
+	return url
+end
+
+function M.url_under_cursor()
 	local buf = vim.api.nvim_get_current_buf()
 	local cursor = vim.api.nvim_win_get_cursor(0)
 	local row = cursor[1]
@@ -131,11 +178,6 @@ function M.wrapped_url_under_cursor()
 	local last = row
 	while last < maximum and terminal_row_wraps(line_at(last)) do
 		last = last + 1
-	end
-
-	-- Leave ordinary, single-row URLs to Neovim's built-in gx handler.
-	if first == last then
-		return nil
 	end
 
 	local joined = ""
@@ -160,20 +202,25 @@ function M.wrapped_url_under_cursor()
 
 	local search_from = 1
 	while true do
-		local url_start, raw_end = joined:find("https?://[^%s<>'\"`]+", search_from)
+		local url_start, raw_end = joined:find(
+			"[hH][tT][tT][pP][sS]?://[^%s<>\"`]+",
+			search_from
+		)
 		if not url_start then
 			return nil
 		end
 
-		local url = joined:sub(url_start, raw_end):gsub("[%)%]};,%.:!?]+$", "")
+		local url = trim_url_end(joined, url_start, raw_end)
 		local url_end = url_start + #url - 1
-		if cursor_offset >= url_start
-			and cursor_offset <= url_end
-			and crosses_boundary(url_start, url_end, boundaries)
-			-- Codex renders Markdown destinations as `(URL)`. Requiring both
-			-- delimiters avoids guessing whether unrelated terminal rows join.
-			and joined:sub(url_start - 1, url_start - 1) == "("
+		local spans_rows = crosses_boundary(url_start, url_end, boundaries)
+		local is_markdown_destination = joined:sub(url_start - 1, url_start - 1) == "("
 			and joined:sub(url_end + 1, url_end + 1) == ")"
+		if url ~= ""
+			and cursor_offset >= url_start
+			and cursor_offset <= url_end
+			-- For wrapped terminal rows, require Markdown delimiters to avoid
+			-- guessing that unrelated adjacent rows form one URL.
+			and (not spans_rows or is_markdown_destination)
 		then
 			return url
 		end
@@ -292,8 +339,9 @@ function M.open(default_callback)
 		return
 	end
 
-	local url = M.wrapped_url_under_cursor()
+	local url = M.url_under_cursor()
 	if url then
+		vim.notify("GX reload test succeeded: refreshed smart_open is active")
 		vim.ui.open(url)
 		return
 	end

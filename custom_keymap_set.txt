@@ -6,6 +6,7 @@ gx; Open web URI with system handler, or open Codex-answer file in central code 
 <leader>va; Select whole file [Normal]
 <C-A-s>; Toggle temporary Neovim settings workspace; close its code buffers and preserve terminal/Codex panels [Normal]
 <Esc>; Exit terminal mode [Terminal]
+<C-Esc>; Send real Esc sequence [Terminal]
 yy; Yank Codex lines without the bullet-space or two-space UI margin; counts such as 3yy work [Normal, Codex terminal]
 <leader>w; Write buffer [Normal]
 <leader>tw; Toggle line wrapping in current window [Normal]

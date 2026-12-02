@@ -66,3 +66,6 @@ trusted_hash = "sha256:312504e1a880d464fc1947075bc097d8c16873f71ae60cb71f8293102
 
 [projects."/home/frostmourneee/Progs/Go/mystudy"]
 trust_level = "trusted"
+
+[projects."/home/frostmourneee/.config/nvim"]
+trust_level = "trusted"

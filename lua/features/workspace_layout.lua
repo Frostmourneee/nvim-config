@@ -1,9 +1,14 @@
 local codex_status = require("features.codex_status")
 local M = {}
 
+local scrolloff = vim.api.nvim_get_option_value("scrolloff", {
+	scope = "global",
+})
+
 M.defaults = {
 	tree_width = 30,
-	terminal_height = 10,
+	scrolloff = scrolloff,
+	terminal_height = math.max(1, scrolloff - 1),
 	codex_width = 75,
 }
 
@@ -13,6 +18,7 @@ local state = rawget(vim, state_key)
 if not state then
 	state = {
 		terminal_height = M.defaults.terminal_height,
+		default_terminal_height = M.defaults.terminal_height,
 		codex_width = M.defaults.codex_width,
 		code_windows = {},
 		front_panel = {},
@@ -21,7 +27,13 @@ if not state then
 	}
 	rawset(vim, state_key, state)
 else
+	if state.default_terminal_height
+		and state.terminal_height == state.default_terminal_height
+	then
+		state.terminal_height = M.defaults.terminal_height
+	end
 	state.terminal_height = state.terminal_height or M.defaults.terminal_height
+	state.default_terminal_height = M.defaults.terminal_height
 	state.codex_width = state.codex_width or M.defaults.codex_width
 	state.code_windows = state.code_windows or {}
 	state.front_panel = state.front_panel or {}
@@ -33,6 +45,7 @@ local reflowing = false
 local route_repair_scheduled = false
 local repairing_routes = false
 local code_window_repair_scheduled = false
+local code_bottom_padding_scheduled = {}
 local panel_style_version = 4
 
 local function current_tab(tab)
@@ -126,6 +139,11 @@ function M.window_group(win)
 		return nil
 	end
 
+	if not is_floating(win) and has_tree_buffer(win) then
+		set_window_group(win, "tree")
+		return "tree"
+	end
+
 	local group = stored_window_group(win)
 	if group then
 		return group
@@ -160,6 +178,83 @@ end
 local function clamp(value, minimum, maximum)
 	minimum = math.min(minimum, maximum)
 	return math.max(minimum, math.min(value, maximum))
+end
+
+function M.apply_code_bottom_padding(win)
+	if not win or win == 0 then
+		win = vim.api.nvim_get_current_win()
+	end
+	if not vim.api.nvim_win_is_valid(win)
+		or M.find_code_window(vim.api.nvim_win_get_tabpage(win)) ~= win
+	then
+		return false
+	end
+
+	vim.api.nvim_set_option_value(
+		"scrolloff",
+		-1,
+		{ scope = "local", win = win }
+	)
+
+	local height = vim.api.nvim_win_get_height(win)
+	local padding = math.min(
+		M.defaults.scrolloff,
+		math.floor(height / 2)
+	)
+	if padding <= 0 then
+		return false
+	end
+
+	local ok, adjusted = pcall(vim.api.nvim_win_call, win, function()
+		local cursor_row = vim.fn.winline()
+		local lowest_cursor_row = height - padding
+		local rows = cursor_row - lowest_cursor_row
+
+		if rows <= 0 then
+			return false
+		end
+
+		vim.cmd.normal({
+			args = { tostring(rows) .. vim.keycode("<C-e>") },
+			bang = true,
+		})
+		return true
+	end)
+
+	return ok and adjusted == true
+end
+
+function M.schedule_code_bottom_padding(win)
+	local wins = {}
+	if win then
+		local code_win = vim.api.nvim_win_is_valid(win)
+			and M.find_code_window(vim.api.nvim_win_get_tabpage(win))
+		if code_win == win then
+			table.insert(wins, win)
+		end
+	else
+		for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
+			local code_win = M.find_code_window(tab)
+			if code_win then
+				table.insert(wins, code_win)
+			end
+		end
+	end
+
+	for _, candidate in ipairs(wins) do
+		if vim.api.nvim_win_is_valid(candidate)
+			and not code_bottom_padding_scheduled[candidate]
+		then
+			local scheduled_win = candidate
+			code_bottom_padding_scheduled[scheduled_win] = true
+			vim.schedule(function()
+				code_bottom_padding_scheduled[scheduled_win] = nil
+				if vim.api.nvim_win_is_valid(scheduled_win) then
+					M.apply_code_bottom_padding(scheduled_win)
+				end
+			end)
+		end
+	end
 end
 
 function M.find_tree_window(tab)
@@ -983,6 +1078,19 @@ vim.api.nvim_create_autocmd({
 		end
 		M.schedule_route_repair()
 		M.schedule_reflow()
+		M.schedule_code_bottom_padding()
+	end,
+})
+
+vim.api.nvim_create_autocmd({
+	"CursorMoved",
+	"CursorMovedI",
+	"TextChanged",
+	"TextChangedI",
+}, {
+	group = layout_group,
+	callback = function()
+		M.schedule_code_bottom_padding(vim.api.nvim_get_current_win())
 	end,
 })
 
@@ -1049,5 +1157,7 @@ vim.api.nvim_create_autocmd("WinEnter", {
 codex_status.setup({
 	refresh = M.schedule_reflow,
 })
+
+M.schedule_code_bottom_padding()
 
 return M

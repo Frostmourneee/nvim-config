@@ -56,6 +56,10 @@ map("t", "<Esc>", "<C-\\><C-n>", {
 	desc = "Exit terminal mode",
 })
 
+map("t", "<C-Esc>", "<Esc>", {
+	desc = "Send Escape to terminal application",
+})
+
 map("n", "<leader>w", "<cmd>write<CR>", {
 	desc = "Write buffer",
 })
