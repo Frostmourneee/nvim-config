@@ -341,7 +341,6 @@ function M.open(default_callback)
 
 	local url = M.url_under_cursor()
 	if url then
-		vim.notify("GX reload test succeeded: refreshed smart_open is active")
 		vim.ui.open(url)
 		return
 	end
