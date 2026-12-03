@@ -23,6 +23,7 @@ if not state then
 		code_windows = {},
 		front_panel = {},
 		panel_buffers = {},
+		navigable_buffer_order = {},
 		terminal_expansion = nil,
 	}
 	rawset(vim, state_key, state)
@@ -38,6 +39,7 @@ else
 	state.code_windows = state.code_windows or {}
 	state.front_panel = state.front_panel or {}
 	state.panel_buffers = state.panel_buffers or {}
+	state.navigable_buffer_order = state.navigable_buffer_order or {}
 end
 
 local reflow_scheduled = false
@@ -297,15 +299,71 @@ function M.list_group_buffers(group, listed_only, excluded_buf)
 end
 
 function M.list_navigable_group_buffers(group)
-	local result = {}
+	local candidates = M.list_group_buffers(group, true)
+	local available = {}
 
-	for _, buf in ipairs(M.list_group_buffers(group, true)) do
+	for _, buf in ipairs(candidates) do
 		if not M.is_empty_code_buffer(buf) then
-			table.insert(result, buf)
+			available[buf] = true
 		end
 	end
 
+	local result = {}
+	for _, buf in ipairs(state.navigable_buffer_order[group] or {}) do
+		if available[buf] then
+			table.insert(result, buf)
+			available[buf] = nil
+		end
+	end
+
+	-- New or newly listed buffers are still supplied by list_group_buffers()
+	-- in buffer-id order, which gives deterministic initial ordering while the
+	-- explicit list above preserves the visible opening order afterward.
+	for _, buf in ipairs(candidates) do
+		if available[buf] then
+			table.insert(result, buf)
+			available[buf] = nil
+		end
+	end
+
+	state.navigable_buffer_order[group] = result
 	return result
+end
+
+local function forget_navigable_buffer(buf)
+	for group, order in pairs(state.navigable_buffer_order) do
+		local kept = {}
+		for _, candidate in ipairs(order) do
+			if candidate ~= buf then
+				table.insert(kept, candidate)
+			end
+		end
+		state.navigable_buffer_order[group] = kept
+	end
+end
+
+local function remember_navigable_buffer(buf)
+	if not vim.api.nvim_buf_is_valid(buf)
+		or not vim.bo[buf].buflisted
+		or M.is_empty_code_buffer(buf)
+	then
+		return
+	end
+
+	local group = M.buffer_group(buf)
+	if group ~= "code" and group ~= "terminal" and group ~= "codex" then
+		return
+	end
+
+	local order = state.navigable_buffer_order[group] or {}
+	for _, candidate in ipairs(order) do
+		if candidate == buf then
+			return
+		end
+	end
+
+	table.insert(order, buf)
+	state.navigable_buffer_order[group] = order
 end
 
 function M.group_buffer_position(buf)
@@ -1061,6 +1119,20 @@ end
 
 local layout_group = vim.api.nvim_create_augroup("WorkspaceLayout", {
 	clear = true,
+})
+
+vim.api.nvim_create_autocmd("BufAdd", {
+	group = layout_group,
+	callback = function(args)
+		remember_navigable_buffer(args.buf)
+	end,
+})
+
+vim.api.nvim_create_autocmd({ "BufDelete", "BufWipeout" }, {
+	group = layout_group,
+	callback = function(args)
+		forget_navigable_buffer(args.buf)
+	end,
 })
 
 vim.api.nvim_create_autocmd({

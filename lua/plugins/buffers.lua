@@ -82,10 +82,9 @@ local function cycle_group_buffer(step)
 end
 
 local function jump_to_group_buffer(index)
-	local current = vim.api.nvim_get_current_buf()
-	local group = workspace_layout.buffer_group(current)
+	local group = workspace_layout.window_group(vim.api.nvim_get_current_win())
 	if group == "tree" then
-		group = "code"
+		return false
 	end
 
 	if not group then
@@ -98,6 +97,27 @@ local function jump_to_group_buffer(index)
 			("No %s buffer %d"):format(group, index),
 			vim.log.levels.INFO
 		)
+		return false
+	end
+
+	return show_group_buffer(target)
+end
+
+local code_jump_groups = {
+	tree = true,
+	terminal = true,
+	codex = true,
+}
+
+local function jump_to_code_buffer(index)
+	local group = workspace_layout.window_group(vim.api.nvim_get_current_win())
+	if not code_jump_groups[group] then
+		return false
+	end
+
+	local target = workspace_layout.list_navigable_group_buffers("code")[index]
+	if not target then
+		vim.notify(("No code buffer %d"):format(index), vim.log.levels.INFO)
 		return false
 	end
 
@@ -153,14 +173,22 @@ vim.keymap.set("n", "<leader>sn", create_temporary_text_buffer, {
 
 for index = 1, 9 do
 	local target_index = index
-	local old_key = ("<leader>%d"):format(index)
 	local key = ("<A-%d>"):format(index)
-	pcall(vim.keymap.del, "n", old_key)
-	pcall(vim.keymap.del, "t", old_key)
+	local code_key = ("<leader>%d"):format(index)
+	local old_code_key = ("<leader><leader>%d"):format(index)
+	pcall(vim.keymap.del, "n", code_key)
+	pcall(vim.keymap.del, "t", code_key)
+	pcall(vim.keymap.del, "n", old_code_key)
+	pcall(vim.keymap.del, "t", old_code_key)
 	vim.keymap.set({ "n", "t" }, key, function()
 		jump_to_group_buffer(target_index)
 	end, {
 		desc = ("Jump to buffer %d in current workspace group"):format(index),
+	})
+	vim.keymap.set("n", code_key, function()
+		jump_to_code_buffer(target_index)
+	end, {
+		desc = ("Jump from a panel to code buffer %d"):format(index),
 	})
 end
 
@@ -169,6 +197,21 @@ require("bufferline").setup({
 		mode = "buffers",
 		always_show_bufferline = true,
 		separator_style = "thin",
+		sort_by = function(buffer_a, buffer_b)
+			local index_a = workspace_layout.group_buffer_position(buffer_a.id)
+			local index_b = workspace_layout.group_buffer_position(buffer_b.id)
+
+			if index_a and index_b then
+				return index_a < index_b
+			end
+			if index_a then
+				return true
+			end
+			if index_b then
+				return false
+			end
+			return buffer_a.id < buffer_b.id
+		end,
 		close_command = close_buffer,
 		right_mouse_command = close_buffer,
 		left_mouse_command = function(buf)
