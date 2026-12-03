@@ -127,7 +127,20 @@ require("nvim-tree").setup({
 -- opened and focused through <leader>j.
 pcall(vim.keymap.del, "n", "<leader>t")
 
-vim.keymap.set("n", "<leader>of", "<cmd>NvimTreeFindFile<CR>", {
+vim.keymap.set("n", "<leader>of", function()
+	local file = vim.fs.normalize(vim.api.nvim_buf_get_name(0))
+	local cwd = vim.fs.normalize(vim.fn.getcwd())
+	local cwd_prefix = cwd == "/" and cwd or cwd .. "/"
+
+	if file == "." or (file ~= cwd and not vim.startswith(file, cwd_prefix)) then
+		vim.api.nvim_echo({
+			{ "Cannot reveal file: it is outside the current working directory", "WarningMsg" },
+		}, false, {})
+		return
+	end
+
+	vim.cmd("NvimTreeFindFile")
+end, {
 	silent = true,
 	desc = "Reveal current file in nvim-tree",
 })
