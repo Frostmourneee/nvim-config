@@ -124,7 +124,25 @@ for _, key in ipairs({
 	pcall(vim.keymap.del, "n", key)
 end
 
-map({ "n", "v" }, "p", "p=']", {
+-- Mode "v" includes both Visual and Select modes. These keys used to be
+-- defined with "v", so remove their stale Select-mode mappings when reloading
+-- before defining them for Visual mode only with "x".
+for _, key in ipairs({
+	"p",
+	"<A-i>",
+	"<A-j>",
+	"<A-k>",
+	"<A-l>",
+	"i",
+	"j",
+	"k",
+	"l",
+	"h",
+}) do
+	pcall(vim.keymap.del, "s", key)
+end
+
+map({ "n", "x" }, "p", "p=']", {
 	desc = "Paste and auto-indent",
 })
 
@@ -133,10 +151,10 @@ map({ "i", "t" }, "<A-j>", "<Left>", { desc = "Move left" })
 map({ "i", "t" }, "<A-k>", "<Down>", { desc = "Move down" })
 map({ "i", "t" }, "<A-l>", "<Right>", { desc = "Move right" })
 
-map({ "n", "v" }, "<A-i>", "<C-u>", { desc = "Scroll up half a screen" })
-map({ "n", "v" }, "<A-j>", "zH", { desc = "Scroll left half a screen" })
-map({ "n", "v" }, "<A-k>", "<C-d>", { desc = "Scroll down half a screen" })
-map({ "n", "v" }, "<A-l>", "zL", { desc = "Scroll right half a screen" })
+map({ "n", "x" }, "<A-i>", "<C-u>", { desc = "Scroll up half a screen" })
+map({ "n", "x" }, "<A-j>", "zH", { desc = "Scroll left half a screen" })
+map({ "n", "x" }, "<A-k>", "<C-d>", { desc = "Scroll down half a screen" })
+map({ "n", "x" }, "<A-l>", "zL", { desc = "Scroll right half a screen" })
 
 map({ "n", "x" }, "<leader>ca", function()
 	require("features.codex_navigation").latest_answer()
@@ -152,13 +170,13 @@ local move_opts = {
 	nowait = true,
 }
 
-map({ "n", "v", "o" }, "i", "k", move_opts)
-map({ "n", "v", "o" }, "j", "h", move_opts)
-map({ "n", "v", "o" }, "k", "j", move_opts)
-map({ "n", "v", "o" }, "l", "l", move_opts)
+map({ "n", "x", "o" }, "i", "k", move_opts)
+map({ "n", "x", "o" }, "j", "h", move_opts)
+map({ "n", "x", "o" }, "k", "j", move_opts)
+map({ "n", "x", "o" }, "l", "l", move_opts)
 
 -- h means "inner" in operator-pending/visual mode and enters Insert in Normal mode.
-map({ "o", "v" }, "h", "i", {
+map({ "o", "x" }, "h", "i", {
 	noremap = false,
 	silent = true,
 })

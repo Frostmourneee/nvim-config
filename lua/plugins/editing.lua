@@ -27,10 +27,15 @@ require("nvim-autopairs").setup({
 local flash = require("flash")
 flash.setup({})
 
-vim.keymap.set({ "n", "v", "o" }, "s", flash.jump, {
+-- Keep printable Flash keys out of Select mode so they can replace snippet
+-- placeholders normally. Delete stale Select mappings during hot reload.
+pcall(vim.keymap.del, "s", "s")
+pcall(vim.keymap.del, "s", "S")
+
+vim.keymap.set({ "n", "x", "o" }, "s", flash.jump, {
 	desc = "Flash jump",
 })
 
-vim.keymap.set({ "n", "v", "o" }, "S", flash.treesitter, {
+vim.keymap.set({ "n", "x", "o" }, "S", flash.treesitter, {
 	desc = "Flash Treesitter",
 })
