@@ -2,11 +2,6 @@ local capabilities = require("blink.cmp").get_lsp_capabilities()
 
 vim.lsp.config("gopls", {
 	capabilities = capabilities,
-	settings = {
-		gopls = {
-			usePlaceholders = true,
-		},
-	},
 })
 
 vim.lsp.config("pyright", {
