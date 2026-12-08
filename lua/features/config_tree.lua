@@ -145,6 +145,9 @@ local function open_workspace(options)
 	state.initial_code_buffers = code_buffer_snapshot()
 
 	vim.cmd("tabnew")
+	-- :tabnew copies window-local variables from the focused window. Claim the
+	-- new empty window before layout repair can mistake it for another tree.
+	workspace_layout.claim_code_window()
 	state.workspace_tab = vim.api.nvim_get_current_tabpage()
 	state.workspace_id = options.id
 	state.workspace_buffers = {

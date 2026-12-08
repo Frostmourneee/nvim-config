@@ -406,6 +406,20 @@ local function ensure_code_buffer(excluded_buf)
 		or vim.api.nvim_create_buf(true, false)
 end
 
+function M.claim_code_window(win)
+	win = win or vim.api.nvim_get_current_win()
+	if not vim.api.nvim_win_is_valid(win)
+		or is_floating(win)
+		or M.buffer_group(vim.api.nvim_win_get_buf(win)) ~= "code"
+	then
+		return false
+	end
+
+	set_window_group(win, "code")
+	state.code_windows[vim.api.nvim_win_get_tabpage(win)] = win
+	return true
+end
+
 local function set_window_buffer(win, buf)
 	vim.api.nvim_win_set_buf(win, buf)
 
