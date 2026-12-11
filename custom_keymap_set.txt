@@ -1,7 +1,7 @@
 binding; description
 Printable characters; Replace the active snippet placeholder and enter Insert mode [Select; intentionally unmapped]
 gx; Open web URI with system handler, or open Codex-answer file in central code pane [Normal]
-<Esc>; Clear search and LSP highlights [Normal]
+<Esc>; Clear search, LSP highlights, and multicursors [Normal]
 <leader>sy; Search for yanked text [Normal]
 <leader>a; Copy whole file [Normal]
 <leader>va; Select whole file [Normal]

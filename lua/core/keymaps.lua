@@ -1,4 +1,5 @@
 local map = vim.keymap.set
+local multicursor_namespace = vim.api.nvim_create_namespace("nvim.multicursor")
 
 -- Preserve Neovim's built-in gx callback across configuration reloads.
 if type(_G.__default_gx_callback) ~= "function" then
@@ -15,9 +16,10 @@ end, {
 map("n", "<Esc>", function()
 	vim.cmd("nohlsearch")
 	vim.lsp.buf.clear_references()
+	vim.api.nvim_buf_clear_namespace(0, multicursor_namespace, 0, -1)
 end, {
 	silent = true,
-	desc = "Clear search and LSP highlights",
+	desc = "Clear search, LSP highlights, and multicursors",
 })
 
 map("n", "<leader>sy", function()
