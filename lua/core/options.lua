@@ -35,6 +35,9 @@ vim.opt.listchars = {
 
 vim.opt.wrap = false
 vim.opt.scrolloff = 11
+if vim.fn.has("nvim-0.13") == 1 then
+	vim.opt.scrolloffpad = 1
+end
 
 vim.opt.foldmethod = "expr"
 vim.opt.foldexpr = "v:lua.vim.treesitter.foldexpr()"
