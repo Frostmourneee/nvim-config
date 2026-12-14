@@ -1,3 +1,5 @@
+local hover_navigation = require("lsp.hover_navigation")
+
 local function set_lsp_keymaps(bufnr)
 	local function map(lhs, rhs, desc)
 		vim.keymap.set("n", lhs, rhs, {
@@ -11,11 +13,7 @@ local function set_lsp_keymaps(bufnr)
 	map("gi", vim.lsp.buf.implementation, "Go to implementation")
 	map("<leader>r", vim.lsp.buf.rename, "Rename symbol")
 
-	map("<leader>d", function()
-		vim.lsp.buf.hover({
-			border = "rounded",
-		})
-	end, "Show documentation")
+	map("<leader>d", hover_navigation.show, "Show documentation")
 
 	map("<leader>f", function()
 		vim.lsp.buf.clear_references()

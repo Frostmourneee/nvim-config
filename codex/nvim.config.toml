@@ -1,5 +1,6 @@
 model = "gpt-5.6-sol"
 model_reasoning_effort = "high"
+include_environment_context_time = false
 # Loaded only when Codex is started with `--profile nvim`.
 # These hooks observe lifecycle events; async hooks cannot control the turn.
 

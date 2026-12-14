@@ -1164,12 +1164,10 @@ vim.api.nvim_create_autocmd({
 		end
 		M.schedule_route_repair()
 		M.schedule_reflow()
-		-- M.schedule_code_bottom_padding()
+		M.schedule_code_bottom_padding()
 	end,
 })
 
--- Disabled while testing Nvim 0.13's native 'scrolloffpad'.
---[[
 vim.api.nvim_create_autocmd({
 	"CursorMoved",
 	"CursorMovedI",
@@ -1181,7 +1179,6 @@ vim.api.nvim_create_autocmd({
 		M.schedule_code_bottom_padding(vim.api.nvim_get_current_win())
 	end,
 })
-]]
 
 vim.api.nvim_create_autocmd("FileChangedShell", {
 	group = layout_group,
@@ -1247,6 +1244,6 @@ codex_status.setup({
 	refresh = M.schedule_reflow,
 })
 
--- M.schedule_code_bottom_padding()
+M.schedule_code_bottom_padding()
 
 return M
