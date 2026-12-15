@@ -44,6 +44,10 @@
     "smart-splits.nvim": {
       "rev": "ec76708f1617ef9e2ac353357fe52d2c997a0f06",
       "src": "https://github.com/mrjones2014/smart-splits.nvim"
+    },
+    "snacks.nvim": {
+      "rev": "c3c86b1f7bd0b5da81f04d6a36b137ae50f2f44e",
+      "src": "https://github.com/folke/snacks.nvim"
     }
   }
 }
