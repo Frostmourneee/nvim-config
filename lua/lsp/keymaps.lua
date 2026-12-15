@@ -1,4 +1,5 @@
 local hover_navigation = require("lsp.hover_navigation")
+local document_highlight = require("lsp.document_highlight")
 
 local function set_lsp_keymaps(bufnr)
 	local function map(lhs, rhs, desc)
@@ -16,9 +17,9 @@ local function set_lsp_keymaps(bufnr)
 	map("<leader>d", hover_navigation.show, "Show documentation")
 
 	map("<leader>f", function()
-		vim.lsp.buf.clear_references()
-		vim.lsp.buf.document_highlight()
-	end, "Highlight semantic symbol references")
+		document_highlight.highlight(bufnr)
+	end, "Highlight semantic symbol references and enable n/N navigation")
+	document_highlight.setup_buffer(bufnr)
 
 	map("<leader>e", vim.diagnostic.open_float, "Open diagnostics")
 

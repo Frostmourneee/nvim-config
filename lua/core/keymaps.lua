@@ -15,7 +15,7 @@ end, {
 
 map("n", "<Esc>", function()
 	vim.cmd("nohlsearch")
-	vim.lsp.buf.clear_references()
+	require("lsp.document_highlight").clear(0)
 	vim.api.nvim_buf_clear_namespace(0, multicursor_namespace, 0, -1)
 end, {
 	silent = true,
