@@ -19,22 +19,24 @@ local function close_buffer(buf)
 end
 
 local function close_other_code_buffers()
-	local code_win = workspace_layout.find_code_window()
-	if not code_win then
+	local code_wins = workspace_layout.list_code_windows()
+	if #code_wins == 0 then
 		vim.notify("No code editor window is visible", vim.log.levels.INFO)
 		return
 	end
 
-	local visible_buf = vim.api.nvim_win_get_buf(code_win)
-	if workspace_layout.buffer_group(visible_buf) ~= "code" then
-		vim.notify("No code buffer is visible", vim.log.levels.INFO)
-		return
+	local visible = {}
+	for _, win in ipairs(code_wins) do
+		local buf = vim.api.nvim_win_get_buf(win)
+		if workspace_layout.buffer_group(buf) == "code" then
+			visible[buf] = true
+		end
 	end
 
-	for _, buf in ipairs(
-		workspace_layout.list_group_buffers("code", true, visible_buf)
-	) do
-		close_buffer(buf)
+	for _, buf in ipairs(workspace_layout.list_group_buffers("code", true)) do
+		if not visible[buf] then
+			close_buffer(buf)
+		end
 	end
 end
 
@@ -121,7 +123,10 @@ local function jump_to_code_buffer(index)
 		return false
 	end
 
-	return show_group_buffer(target)
+	return workspace_layout.show_code_buffer(target, {
+		target = "left",
+		focus_existing = false,
+	})
 end
 
 local function create_temporary_text_buffer()
@@ -143,7 +148,13 @@ local function create_temporary_text_buffer()
 	vim.b[buf].temporary_text_buffer = true
 	vim.bo[buf].filetype = "text"
 	vim.bo[buf].swapfile = false
-	workspace_layout.show_code_buffer(buf)
+	local options = {}
+	if workspace_layout.window_group(vim.api.nvim_get_current_win()) ~= "code"
+		and workspace_layout.is_dual_mode()
+	then
+		options.target = "left"
+	end
+	workspace_layout.show_code_buffer(buf, options)
 end
 
 -- Remove the old cycle bindings when reloading an existing session.
@@ -188,7 +199,7 @@ for index = 1, 9 do
 	vim.keymap.set("n", code_key, function()
 		jump_to_code_buffer(target_index)
 	end, {
-		desc = ("Jump from a panel to code buffer %d"):format(index),
+		desc = ("Jump from a panel to left code buffer %d"):format(index),
 	})
 end
 

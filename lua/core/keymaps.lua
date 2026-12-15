@@ -10,7 +10,7 @@ end
 map("n", "gx", function()
 	require("features.smart_open").open(_G.__default_gx_callback)
 end, {
-	desc = "Open URI normally or Codex file in central code pane",
+	desc = "Open URI normally or Codex file in left code pane",
 })
 
 map("n", "<Esc>", function()
@@ -154,9 +154,7 @@ map({ "i", "t" }, "<A-k>", "<Down>", { desc = "Move down" })
 map({ "i", "t" }, "<A-l>", "<Right>", { desc = "Move right" })
 
 map({ "n", "x" }, "<A-i>", "<C-u>", { desc = "Scroll up half a screen" })
-map({ "n", "x" }, "<A-j>", "zH", { desc = "Scroll left half a screen" })
 map({ "n", "x" }, "<A-k>", "<C-d>", { desc = "Scroll down half a screen" })
-map({ "n", "x" }, "<A-l>", "zL", { desc = "Scroll right half a screen" })
 
 map({ "n", "x" }, "<leader>ca", function()
 	require("features.codex_navigation").latest_answer()

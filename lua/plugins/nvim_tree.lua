@@ -140,6 +140,7 @@ vim.keymap.set("n", "<leader>of", function()
 	end
 
 	vim.cmd("NvimTreeFindFile")
+	workspace_layout.apply_tree_width()
 end, {
 	silent = true,
 	desc = "Reveal current file in nvim-tree",

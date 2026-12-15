@@ -10,6 +10,9 @@ M.defaults = {
 	scrolloff = scrolloff,
 	terminal_height = math.max(1, scrolloff - 1),
 	codex_width = 75,
+	dual_tree_width = 20,
+	dual_left_width = 81,
+	dual_right_width = 81,
 }
 
 local state_key = "__workspace_layout_state"
@@ -21,10 +24,15 @@ if not state then
 		default_terminal_height = M.defaults.terminal_height,
 		codex_width = M.defaults.codex_width,
 		code_windows = {},
+		code_panes = {},
+		last_code_windows = {},
+		layout_modes = {},
+		layouts = {},
 		front_panel = {},
 		panel_buffers = {},
 		navigable_buffer_order = {},
 		terminal_expansion = nil,
+		terminal_expansions = {},
 	}
 	rawset(vim, state_key, state)
 else
@@ -37,9 +45,14 @@ else
 	state.default_terminal_height = M.defaults.terminal_height
 	state.codex_width = state.codex_width or M.defaults.codex_width
 	state.code_windows = state.code_windows or {}
+	state.code_panes = state.code_panes or {}
+	state.last_code_windows = state.last_code_windows or {}
+	state.layout_modes = state.layout_modes or {}
+	state.layouts = state.layouts or {}
 	state.front_panel = state.front_panel or {}
 	state.panel_buffers = state.panel_buffers or {}
 	state.navigable_buffer_order = state.navigable_buffer_order or {}
+	state.terminal_expansions = state.terminal_expansions or {}
 end
 
 local reflow_scheduled = false
@@ -48,7 +61,7 @@ local route_repair_scheduled = false
 local repairing_routes = false
 local code_window_repair_scheduled = false
 local code_bottom_padding_scheduled = {}
-local panel_style_version = 4
+local panel_style_version = 5
 
 local function current_tab(tab)
 	if tab and tab ~= 0 then
@@ -56,6 +69,61 @@ local function current_tab(tab)
 	end
 
 	return vim.api.nvim_get_current_tabpage()
+end
+
+local function default_layout(mode)
+	if mode == "dual" then
+		return {
+			tree_visible = false,
+			tree_width = M.defaults.dual_tree_width,
+			terminal_height = M.defaults.terminal_height,
+			left_width = M.defaults.dual_left_width,
+			right_width = M.defaults.dual_right_width,
+		}
+	end
+
+	return {
+		tree_visible = true,
+		tree_width = M.defaults.tree_width,
+		terminal_height = M.defaults.terminal_height,
+		codex_width = M.defaults.codex_width,
+	}
+end
+
+local function tab_layouts(tab)
+	tab = current_tab(tab)
+	state.layouts[tab] = state.layouts[tab] or {}
+	for _, mode in ipairs({ "single", "dual" }) do
+		state.layouts[tab][mode] = vim.tbl_deep_extend(
+			"keep",
+			state.layouts[tab][mode] or {},
+			default_layout(mode)
+		)
+	end
+	return state.layouts[tab]
+end
+
+function M.layout_mode(tab)
+	tab = current_tab(tab)
+	return state.layout_modes[tab] == "dual" and "dual" or "single"
+end
+
+function M.is_dual_mode(tab)
+	return M.layout_mode(tab) == "dual"
+end
+
+local function active_layout(tab)
+	tab = current_tab(tab)
+	return tab_layouts(tab)[M.layout_mode(tab)]
+end
+
+local function terminal_expansion(tab)
+	return state.terminal_expansions[current_tab(tab)]
+end
+
+local function set_terminal_expansion(value, tab)
+	state.terminal_expansions[current_tab(tab)] = value
+	state.terminal_expansion = value
 end
 
 local function remember_panel_buffer(kind, buf, tab)
@@ -103,6 +171,18 @@ end
 
 local function set_window_group(win, group)
 	pcall(vim.api.nvim_win_set_var, win, "workspace_group", group)
+end
+
+local function stored_code_role(win)
+	local ok, role = pcall(vim.api.nvim_win_get_var, win, "workspace_code_role")
+	if ok and (role == "single" or role == "left" or role == "right") then
+		return role
+	end
+end
+
+local function set_code_role(win, role)
+	set_window_group(win, "code")
+	pcall(vim.api.nvim_win_set_var, win, "workspace_code_role", role)
 end
 
 function M.buffer_group(buf)
@@ -187,7 +267,7 @@ function M.apply_code_bottom_padding(win)
 		win = vim.api.nvim_get_current_win()
 	end
 	if not vim.api.nvim_win_is_valid(win)
-		or M.find_code_window(vim.api.nvim_win_get_tabpage(win)) ~= win
+		or not is_code_window(win, vim.api.nvim_win_get_tabpage(win))
 	then
 		return false
 	end
@@ -229,16 +309,17 @@ end
 function M.schedule_code_bottom_padding(win)
 	local wins = {}
 	if win then
-		local code_win = vim.api.nvim_win_is_valid(win)
-			and M.find_code_window(vim.api.nvim_win_get_tabpage(win))
-		if code_win == win then
+		if vim.api.nvim_win_is_valid(win)
+			and is_code_window(win, vim.api.nvim_win_get_tabpage(win))
+		then
 			table.insert(wins, win)
 		end
 	else
 		for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
-			local code_win = M.find_code_window(tab)
-			if code_win then
-				table.insert(wins, code_win)
+			for _, code_win in ipairs(M.list_code_windows(tab)) do
+				if code_win then
+					table.insert(wins, code_win)
+				end
 			end
 		end
 	end
@@ -273,7 +354,6 @@ function M.find_tree_window(tab)
 	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
 		if not is_floating(win)
 			and has_tree_buffer(win)
-			and stored_window_group(win) == nil
 		then
 			set_window_group(win, "tree")
 			return win
@@ -415,8 +495,12 @@ function M.claim_code_window(win)
 		return false
 	end
 
-	set_window_group(win, "code")
-	state.code_windows[vim.api.nvim_win_get_tabpage(win)] = win
+	local tab = vim.api.nvim_win_get_tabpage(win)
+	local role = M.is_dual_mode(tab) and "right" or "single"
+	set_code_role(win, role)
+	state.code_panes[tab] = state.code_panes[tab] or {}
+	state.code_panes[tab][role] = win
+	state.code_windows[tab] = win
 	return true
 end
 
@@ -434,7 +518,26 @@ end
 local function replacement_for_window(win, excluded_buf)
 	local group = M.window_group(win)
 	if group == "code" then
-		return ensure_code_buffer(excluded_buf)
+		local visible_elsewhere = {}
+		local tab = vim.api.nvim_win_get_tabpage(win)
+		for _, other in ipairs(M.list_code_windows(tab)) do
+			if other ~= win then
+				visible_elsewhere[vim.api.nvim_win_get_buf(other)] = true
+			end
+		end
+		local best
+		local best_lastused = -1
+		for _, candidate in ipairs(M.list_navigable_group_buffers("code")) do
+			if candidate ~= excluded_buf and not visible_elsewhere[candidate] then
+				local info = vim.fn.getbufinfo(candidate)[1]
+				local lastused = info and info.lastused or 0
+				if lastused > best_lastused then
+					best = candidate
+					best_lastused = lastused
+				end
+			end
+		end
+		return best or vim.api.nvim_create_buf(true, false)
 	end
 
 	if group then
@@ -467,24 +570,16 @@ function M.detach_buffer(buf)
 	return changed
 end
 
-function M.find_code_window(tab)
-	tab = current_tab(tab)
-	local remembered = state.code_windows[tab]
-
-	if remembered and is_code_window(remembered, tab) then
-		return remembered
-	end
-
+local function best_code_window(tab, excluded)
 	local best
 	local best_score = -1
 
 	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
-		if is_code_window(win, tab) then
+		if win ~= excluded and is_code_window(win, tab) then
 			local buf = vim.api.nvim_win_get_buf(win)
 			local normal_buffer = M.buffer_group(buf) == "code" and 1000000 or 0
 			local area = vim.api.nvim_win_get_width(win) * vim.api.nvim_win_get_height(win)
 			local score = normal_buffer + area
-
 			if score > best_score then
 				best = win
 				best_score = score
@@ -492,40 +587,153 @@ function M.find_code_window(tab)
 		end
 	end
 
-	if best then
-		state.code_windows[tab] = best
-	end
-
 	return best
 end
 
-function M.ensure_code_window(tab)
+local function remember_code_pane(tab, role, win)
+	state.code_panes[tab] = state.code_panes[tab] or {}
+	state.code_panes[tab][role] = win
+	set_code_role(win, role)
+	if role == "single" or role == "right" then
+		state.code_windows[tab] = win
+	end
+end
+
+function M.find_code_window(tab, role)
 	tab = current_tab(tab)
-	local code_win = M.find_code_window(tab)
-
-	if code_win then
-		local buf = vim.api.nvim_win_get_buf(code_win)
-		local group = M.buffer_group(buf)
-		if group and group ~= "code" then
-			set_window_buffer(code_win, ensure_code_buffer(buf))
+	local mode = M.layout_mode(tab)
+	if role == "last" then
+		local last = state.last_code_windows[tab]
+		local last_role = last and stored_code_role(last)
+		local managed = mode == "dual"
+			and (last_role == "left" or last_role == "right")
+			or mode == "single" and last_role == "single"
+		if managed and is_code_window(last, tab) then
+			return last
 		end
-		return code_win
+		role = nil
+	end
+	role = role or (mode == "dual" and "right" or "single")
+
+	local panes = state.code_panes[tab] or {}
+	local remembered = panes[role]
+	if remembered and is_code_window(remembered, tab) then
+		return remembered
 	end
 
-	if tab ~= vim.api.nvim_get_current_tabpage() then
-		return nil
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+		if is_code_window(win, tab) and stored_code_role(win) == role then
+			remember_code_pane(tab, role, win)
+			return win
+		end
 	end
 
-	local tree_win = M.find_tree_window(tab)
-	if tree_win then
-		vim.api.nvim_set_current_win(tree_win)
+	local excluded
+	if mode == "dual" then
+		local other_role = role == "left" and "right" or "left"
+		local other = panes[other_role]
+		if other and is_code_window(other, tab) then
+			excluded = other
+		end
 	end
 
-	vim.cmd("rightbelow vnew")
-	code_win = vim.api.nvim_get_current_win()
-	set_window_group(code_win, "code")
-	state.code_windows[tab] = code_win
-	return code_win
+	local candidate = role ~= "left" and state.code_windows[tab] or nil
+	if not candidate or candidate == excluded or not is_code_window(candidate, tab) then
+		candidate = best_code_window(tab, excluded)
+	end
+	if candidate then
+		remember_code_pane(tab, role, candidate)
+	end
+	return candidate
+end
+
+function M.list_code_windows(tab)
+	tab = current_tab(tab)
+	if M.is_dual_mode(tab) then
+		local result = {}
+		local right = M.find_code_window(tab, "right")
+		local left = M.find_code_window(tab, "left")
+		if left then
+			table.insert(result, left)
+		end
+		if right then
+			table.insert(result, right)
+		end
+		return result
+	end
+
+	local win = M.find_code_window(tab, "single")
+	return win and { win } or {}
+end
+
+local function alternate_code_buffer(excluded_buf)
+	local best
+	local best_lastused = -1
+	for _, buf in ipairs(M.list_navigable_group_buffers("code")) do
+		if buf ~= excluded_buf then
+			local info = vim.fn.getbufinfo(buf)[1]
+			local lastused = info and info.lastused or 0
+			if lastused > best_lastused then
+				best = buf
+				best_lastused = lastused
+			end
+		end
+	end
+	return best
+end
+
+function M.ensure_code_window(tab, role)
+	tab = current_tab(tab)
+	local mode = M.layout_mode(tab)
+	local primary_role = mode == "dual" and "right" or "single"
+	local primary = M.find_code_window(tab, primary_role)
+
+	if not primary then
+		if tab ~= vim.api.nvim_get_current_tabpage() then
+			return nil
+		end
+		local anchor = mode == "dual" and M.find_code_window(tab, "left")
+			or M.find_tree_window(tab)
+		if anchor then
+			vim.api.nvim_set_current_win(anchor)
+		end
+		vim.cmd("rightbelow vnew")
+		primary = vim.api.nvim_get_current_win()
+		remember_code_pane(tab, primary_role, primary)
+	end
+
+	local primary_buf = vim.api.nvim_win_get_buf(primary)
+	if M.buffer_group(primary_buf) ~= "code" then
+		set_window_buffer(primary, ensure_code_buffer(primary_buf))
+	end
+
+	if mode == "dual" then
+		local left = M.find_code_window(tab, "left")
+		if not left and tab == vim.api.nvim_get_current_tabpage() then
+			local alternative = alternate_code_buffer(vim.api.nvim_win_get_buf(primary))
+			vim.api.nvim_set_current_win(primary)
+			vim.cmd("leftabove vnew")
+			left = vim.api.nvim_get_current_win()
+			remember_code_pane(tab, "left", left)
+			if alternative then
+				set_window_buffer(left, alternative)
+			end
+		end
+		if left then
+			local left_buf = vim.api.nvim_win_get_buf(left)
+			if M.buffer_group(left_buf) ~= "code" then
+				set_window_buffer(left, ensure_code_buffer(left_buf))
+			end
+		end
+	end
+
+	if role == "left" and mode == "dual" then
+		return M.find_code_window(tab, "left")
+	end
+	if role == "last" then
+		return M.find_code_window(tab, "last") or primary
+	end
+	return primary
 end
 
 function M.schedule_code_window_repair()
@@ -549,12 +757,59 @@ function M.schedule_code_window_repair()
 	end)
 end
 
-function M.show_code_buffer(buf)
+local function managed_code_window_for_buffer(buf, tab)
+	for _, win in ipairs(M.list_code_windows(tab)) do
+		if vim.api.nvim_win_get_buf(win) == buf then
+			return win
+		end
+	end
+end
+
+function M.target_code_window(options)
+	options = options or {}
+	local tab = current_tab(options.tab)
+	if type(options.target) == "number"
+		and is_code_window(options.target, tab)
+	then
+		return options.target
+	end
+
+	if options.target == "left" and M.is_dual_mode(tab) then
+		return M.ensure_code_window(tab, "left")
+	end
+	if options.target == "right" then
+		return M.ensure_code_window(tab, "right")
+	end
+
+	local current = vim.api.nvim_get_current_win()
+	if options.target ~= "last"
+		and vim.api.nvim_win_is_valid(current)
+		and vim.api.nvim_win_get_tabpage(current) == tab
+		and is_code_window(current, tab)
+	then
+		return current
+	end
+
+	return M.ensure_code_window(tab, "last") or M.ensure_code_window(tab)
+end
+
+function M.show_code_buffer(buf, options)
 	if not vim.api.nvim_buf_is_valid(buf) or M.buffer_group(buf) ~= "code" then
 		return false
 	end
 
-	local code_win = M.ensure_code_window()
+	options = options or {}
+	local tab = current_tab(options.tab)
+	if options.focus_existing ~= false then
+		local visible = managed_code_window_for_buffer(buf, tab)
+		if visible then
+			vim.api.nvim_set_current_win(visible)
+			state.last_code_windows[tab] = visible
+			return true
+		end
+	end
+
+	local code_win = M.target_code_window(options)
 	if not code_win then
 		return false
 	end
@@ -569,13 +824,13 @@ function M.show_code_buffer(buf)
 		return false
 	end
 
-	state.code_windows[current_tab()] = code_win
+	state.last_code_windows[tab] = code_win
 	return true
 end
 
-function M.edit_file(path, keep_tree_focus)
+function M.edit_file(path, keep_tree_focus, options)
 	local origin = vim.api.nvim_get_current_win()
-	local code_win = M.ensure_code_window()
+	local code_win = M.target_code_window(options)
 	if not code_win then
 		return false
 	end
@@ -596,7 +851,7 @@ function M.edit_file(path, keep_tree_focus)
 		return false
 	end
 
-	state.code_windows[current_tab()] = code_win
+	state.last_code_windows[current_tab()] = code_win
 	return true
 end
 
@@ -616,20 +871,115 @@ local function panel_title(kind, buf)
 	return (" %s %d / %d "):format(labels[kind], index or 0, total)
 end
 
+local function dual_visible_widths(tab, apply)
+	local left = M.find_code_window(tab, "left")
+	local right = M.find_code_window(tab, "right")
+	if not left or not right then
+		return nil
+	end
+
+	local layout = tab_layouts(tab).dual
+	local total_width = vim.api.nvim_win_get_width(left)
+		+ vim.api.nvim_win_get_width(right)
+	local available = math.max(2, total_width - 3)
+	local wanted_total = layout.left_width + layout.right_width
+	local left_width = layout.left_width
+	local right_width = layout.right_width
+	if wanted_total > available then
+		left_width = math.max(
+			1,
+			math.floor(available * layout.left_width / wanted_total)
+		)
+		right_width = math.max(1, available - left_width)
+	end
+
+	if apply then
+		pcall(vim.api.nvim_win_set_width, left, left_width)
+		left_width = vim.api.nvim_win_get_width(left)
+		local right_physical = vim.api.nvim_win_get_width(right)
+		right_width = math.min(right_width, math.max(1, right_physical - 3))
+	end
+
+	return left_width, right_width
+end
+
+local function code_rectangle(tab)
+	local wins = M.list_code_windows(tab)
+	if #wins == 0 then
+		return nil
+	end
+
+	local top = math.huge
+	local left = math.huge
+	local right = 0
+	local height = math.huge
+	for _, win in ipairs(wins) do
+		local position = vim.api.nvim_win_get_position(win)
+		top = math.min(top, position[1])
+		left = math.min(left, position[2])
+		right = math.max(right, position[2] + vim.api.nvim_win_get_width(win))
+		height = math.min(height, vim.api.nvim_win_get_height(win))
+	end
+
+	return {
+		row = top,
+		col = left,
+		width = right - left,
+		height = height,
+	}
+end
+
 local function panel_config(kind, code_win, opening, buf)
-	local code_width = vim.api.nvim_win_get_width(code_win)
-	local code_height = vim.api.nvim_win_get_height(code_win)
 	local tab = vim.api.nvim_win_get_tabpage(code_win)
+	local rectangle = code_rectangle(tab)
+	if not rectangle then
+		return nil
+	end
 	local is_front = state.front_panel[tab] == kind
-	local bordered = code_width >= 3 and code_height >= 3
+	local outer_width = rectangle.width
+	local outer_height = rectangle.height
+	local row = rectangle.row
+	local col = rectangle.col
+
+	if kind == "terminal" then
+		local wanted_height = active_layout(tab).terminal_height
+		local expansion = terminal_expansion(tab)
+		if expansion then
+			if expansion.mode == "full" then
+				wanted_height = rectangle.height
+			elseif expansion.mode == "smart" then
+				wanted_height = expansion.height
+			end
+		end
+		outer_height = clamp(wanted_height, 3, rectangle.height)
+		row = rectangle.row + rectangle.height - outer_height
+	elseif kind == "codex" and M.is_dual_mode(tab) then
+		local right = M.find_code_window(tab, "right")
+		local _, visible_right = dual_visible_widths(tab, false)
+		local position = right and vim.api.nvim_win_get_position(right)
+		if not right or not visible_right or not position then
+			return nil
+		end
+		local right_width = vim.api.nvim_win_get_width(right)
+		outer_width = clamp(right_width - visible_right, 3, right_width)
+		col = position[2] + right_width - outer_width
+		row = position[1]
+		outer_height = vim.api.nvim_win_get_height(right)
+	elseif kind == "codex" then
+		outer_width = clamp(active_layout(tab).codex_width, 3, rectangle.width)
+		col = rectangle.col + rectangle.width - outer_width
+	else
+		error("Unknown workspace panel: " .. tostring(kind))
+	end
+
+	local bordered = outer_width >= 3 and outer_height >= 3
 	local border_size = bordered and 2 or 0
 	local config = {
-		relative = "win",
-		win = code_win,
-		row = 0,
-		col = 0,
-		width = math.max(1, code_width - border_size),
-		height = math.max(1, code_height - border_size),
+		relative = "editor",
+		row = row,
+		col = col,
+		width = math.max(1, outer_width - border_size),
+		height = math.max(1, outer_height - border_size),
 		focusable = true,
 		zindex = is_front and 60 or 50,
 	}
@@ -638,34 +988,6 @@ local function panel_config(kind, code_win, opening, buf)
 		config.border = "rounded"
 		config.title = panel_title(kind, buf)
 		config.title_pos = "center"
-	end
-
-	if kind == "terminal" then
-		local wanted_height = state.terminal_height
-		if state.terminal_expansion then
-			if state.terminal_expansion.mode == "full" then
-				wanted_height = code_height
-			elseif state.terminal_expansion.mode == "smart" then
-				wanted_height = state.terminal_expansion.height
-			end
-		end
-		local outer_height = clamp(
-			wanted_height,
-			bordered and 3 or 1,
-			code_height
-		)
-		config.height = math.max(1, outer_height - border_size)
-		config.row = code_height - outer_height
-	elseif kind == "codex" then
-		local outer_width = clamp(
-			state.codex_width,
-			bordered and 3 or 1,
-			code_width
-		)
-		config.width = math.max(1, outer_width - border_size)
-		config.col = code_width - outer_width
-	else
-		error("Unknown workspace panel: " .. tostring(kind))
 	end
 
 	if opening then
@@ -800,7 +1122,7 @@ function M.focus_area(kind)
 	local win
 
 	if kind == "code" then
-		win = M.ensure_code_window()
+		win = M.ensure_code_window(nil, "last")
 	elseif kind == "tree" then
 		win = M.ensure_tree()
 	elseif kind == "terminal" or kind == "codex" then
@@ -822,10 +1144,15 @@ function M.toggle_tree_focus()
 		else
 			pcall(vim.api.nvim_win_close, tree_win, true)
 		end
+		active_layout().tree_visible = false
+		M.schedule_reflow()
 		return true
 	end
 
 	tree_win = tree_win or M.ensure_tree()
+	if tree_win then
+		active_layout().tree_visible = true
+	end
 	focus_managed_window(tree_win)
 	return tree_win ~= nil
 end
@@ -851,7 +1178,6 @@ local function config_changed(win, current, wanted)
 
 	for _, key in ipairs({
 		"relative",
-		"win",
 		"row",
 		"col",
 		"width",
@@ -878,6 +1204,9 @@ function M.reflow()
 			local code_win = M.find_code_window(tab)
 
 			if code_win then
+				if M.is_dual_mode(tab) then
+					dual_visible_widths(tab, true)
+				end
 				for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
 					local kind = M.window_group(win)
 
@@ -890,9 +1219,9 @@ function M.reflow()
 							false,
 							vim.api.nvim_win_get_buf(win)
 						)
-						local current = vim.api.nvim_win_get_config(win)
+						local current = wanted and vim.api.nvim_win_get_config(win)
 
-						if config_changed(win, current, wanted) then
+						if wanted and config_changed(win, current, wanted) then
 							local configured = pcall(
 								vim.api.nvim_win_set_config,
 								win,
@@ -995,38 +1324,85 @@ function M.resize_managed_float(direction, amount)
 	state.front_panel[tab] = kind
 
 	if kind == "terminal" then
-		if state.terminal_expansion then
-			if state.terminal_expansion.mode == "full" then
-				state.terminal_height = code_win
+		local layout = active_layout(tab)
+		local expansion = terminal_expansion(tab)
+		if expansion then
+			if expansion.mode == "full" then
+				layout.terminal_height = code_win
 					and vim.api.nvim_win_get_height(code_win)
-					or state.terminal_height
-			elseif state.terminal_expansion.mode == "smart" then
-				state.terminal_height = state.terminal_expansion.height
+					or layout.terminal_height
+			elseif expansion.mode == "smart" then
+				layout.terminal_height = expansion.height
 			end
-			state.terminal_expansion = nil
+			set_terminal_expansion(nil, tab)
 		end
 
 		if direction == "up" then
-			state.terminal_height = state.terminal_height + amount
+			layout.terminal_height = layout.terminal_height + amount
 		elseif direction == "down" then
-			state.terminal_height = state.terminal_height - amount
+			layout.terminal_height = layout.terminal_height - amount
 		end
 
-		local maximum = code_win and vim.api.nvim_win_get_height(code_win) or state.terminal_height
+		local maximum = code_win and vim.api.nvim_win_get_height(code_win) or layout.terminal_height
 		local minimum = maximum >= 3 and 3 or 1
-		state.terminal_height = clamp(state.terminal_height, minimum, maximum)
+		layout.terminal_height = clamp(layout.terminal_height, minimum, maximum)
+		state.terminal_height = layout.terminal_height
 	else
-		if direction == "left" then
-			state.codex_width = state.codex_width + amount
-		elseif direction == "right" then
-			state.codex_width = state.codex_width - amount
-		end
+		if M.is_dual_mode(tab) then
+			local layout = tab_layouts(tab).dual
+			if direction == "left" then
+				layout.right_width = layout.right_width - amount
+			elseif direction == "right" then
+				layout.right_width = layout.right_width + amount
+			end
+			local right = M.find_code_window(tab, "right")
+			local maximum = right
+				and math.max(1, vim.api.nvim_win_get_width(right) - 3)
+				or layout.right_width
+			layout.right_width = clamp(
+				layout.right_width,
+				math.min(20, maximum),
+				maximum
+			)
+		else
+			local layout = tab_layouts(tab).single
+			if direction == "left" then
+				layout.codex_width = layout.codex_width + amount
+			elseif direction == "right" then
+				layout.codex_width = layout.codex_width - amount
+			end
 
-		local maximum = code_win and vim.api.nvim_win_get_width(code_win) or state.codex_width
-		local minimum = maximum >= 3 and 3 or 1
-		state.codex_width = clamp(state.codex_width, minimum, maximum)
+			local maximum = code_win and vim.api.nvim_win_get_width(code_win) or layout.codex_width
+			local minimum = maximum >= 3 and 3 or 1
+			layout.codex_width = clamp(layout.codex_width, minimum, maximum)
+			state.codex_width = layout.codex_width
+		end
 	end
 
+	M.reflow()
+	return true
+end
+
+function M.resize_dual_code_panes(direction, amount)
+	local tab = vim.api.nvim_get_current_tabpage()
+	if not M.is_dual_mode(tab)
+		or not is_code_window(vim.api.nvim_get_current_win(), tab)
+		or (direction ~= "left" and direction ~= "right")
+	then
+		return false
+	end
+
+	local layout = tab_layouts(tab).dual
+	local total = layout.left_width + layout.right_width
+	local delta = direction == "right" and amount or -amount
+	local minimum = math.min(20, math.max(1, math.floor(total / 2)))
+	layout.left_width = clamp(
+		layout.left_width + delta,
+		minimum,
+		total - minimum
+	)
+	layout.right_width = total - layout.left_width
+	dual_visible_widths(tab, true)
 	M.reflow()
 	return true
 end
@@ -1046,12 +1422,12 @@ function M.toggle_terminal_full_height()
 		return false
 	end
 
-	if state.terminal_expansion
-		and state.terminal_expansion.mode == "full"
+	local expansion = terminal_expansion()
+	if expansion and expansion.mode == "full"
 	then
-		state.terminal_expansion = nil
+		set_terminal_expansion(nil)
 	else
-		state.terminal_expansion = { mode = "full" }
+		set_terminal_expansion({ mode = "full" })
 	end
 
 	M.reflow()
@@ -1064,10 +1440,10 @@ function M.toggle_terminal_command_height()
 		return false
 	end
 
-	if state.terminal_expansion
-		and state.terminal_expansion.mode == "smart"
+	local expansion = terminal_expansion()
+	if expansion and expansion.mode == "smart"
 	then
-		state.terminal_expansion = nil
+		set_terminal_expansion(nil)
 		M.reflow()
 		return true
 	end
@@ -1084,21 +1460,35 @@ function M.toggle_terminal_command_height()
 		and vim.api.nvim_win_get_width(code_win) >= 3
 		and vim.api.nvim_win_get_height(code_win) >= 3
 	local border_size = bordered and 2 or 0
-	state.terminal_expansion = {
+	set_terminal_expansion({
 		mode = "smart",
 		height = rows + border_size,
-	}
+	})
 	M.reflow()
+	return true
+end
+
+function M.apply_tree_width(tab)
+	tab = current_tab(tab)
+	local tree_win = M.find_tree_window(tab)
+	if not tree_win then
+		return false
+	end
+	local layout = active_layout(tab)
+	pcall(vim.api.nvim_win_set_width, tree_win, layout.tree_width)
+	layout.tree_visible = true
+	M.schedule_reflow()
 	return true
 end
 
 function M.ensure_tree()
 	local tree_win = M.find_tree_window()
 	if tree_win then
+		active_layout().tree_visible = true
 		return tree_win
 	end
 
-	local code_win = M.find_code_window()
+	local code_win = M.find_code_window(nil, "last") or M.find_code_window()
 	if code_win then
 		vim.api.nvim_set_current_win(code_win)
 	end
@@ -1109,25 +1499,192 @@ function M.ensure_tree()
 	end
 
 	api.tree.open()
-	return M.find_tree_window()
+	tree_win = M.find_tree_window()
+	if tree_win then
+		M.apply_tree_width()
+	end
+	return tree_win
+end
+
+local function close_tree()
+	local tree_win = M.find_tree_window()
+	if not tree_win then
+		return
+	end
+	local ok, api = pcall(require, "nvim-tree.api")
+	if ok then
+		api.tree.close()
+	else
+		pcall(vim.api.nvim_win_close, tree_win, true)
+	end
+end
+
+local function save_active_layout(tab)
+	tab = current_tab(tab)
+	local layout = active_layout(tab)
+	local tree_win = M.find_tree_window(tab)
+	layout.tree_visible = tree_win ~= nil
+	if tree_win then
+		layout.tree_width = vim.api.nvim_win_get_width(tree_win)
+	end
+end
+
+local function apply_tree_layout(tab)
+	tab = current_tab(tab)
+	local layout = active_layout(tab)
+	if layout.tree_visible then
+		local tree_win = M.ensure_tree()
+		if tree_win then
+			pcall(vim.api.nvim_win_set_width, tree_win, layout.tree_width)
+		end
+	else
+		close_tree()
+	end
+end
+
+local function close_extra_code_windows(tab, keep)
+	local kept = {}
+	for _, win in pairs(keep or {}) do
+		if win then
+			kept[win] = true
+		end
+	end
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+		if is_code_window(win, tab) and not kept[win] then
+			pcall(vim.api.nvim_win_close, win, false)
+		end
+	end
+end
+
+function M.toggle_dual_mode()
+	local tab = vim.api.nvim_get_current_tabpage()
+	local origin = vim.api.nvim_get_current_win()
+	local origin_group = M.window_group(origin)
+	save_active_layout(tab)
+
+	if M.is_dual_mode(tab) then
+		local keep = M.find_code_window(tab, "last")
+			or M.find_code_window(tab, "right")
+			or M.find_code_window(tab, "left")
+		state.layout_modes[tab] = "single"
+		if keep and vim.api.nvim_win_is_valid(keep) then
+			close_extra_code_windows(tab, { keep })
+			remember_code_pane(tab, "single", keep)
+			state.code_panes[tab].left = nil
+			state.code_panes[tab].right = nil
+			state.last_code_windows[tab] = keep
+		end
+	else
+		local primary = M.find_code_window(tab, "single")
+		state.layout_modes[tab] = "dual"
+		state.code_panes[tab] = state.code_panes[tab] or {}
+		state.code_panes[tab].single = nil
+		if primary and vim.api.nvim_win_is_valid(primary) then
+			remember_code_pane(tab, "right", primary)
+			state.last_code_windows[tab] = primary
+		end
+		M.ensure_code_window(tab)
+	end
+
+	local layout = active_layout(tab)
+	state.terminal_height = layout.terminal_height
+	set_terminal_expansion(nil, tab)
+	if not M.is_dual_mode(tab) then
+		state.codex_width = layout.codex_width
+	end
+	apply_tree_layout(tab)
+	if M.is_dual_mode(tab) then
+		dual_visible_widths(tab, true)
+	end
+	M.reflow()
+
+	if origin_group == "terminal" or origin_group == "codex" then
+		if vim.api.nvim_win_is_valid(origin) then
+			vim.api.nvim_set_current_win(origin)
+		end
+	else
+		local target = M.find_code_window(tab, "last") or M.find_code_window(tab)
+		if target then
+			vim.api.nvim_set_current_win(target)
+		end
+	end
+
+	return M.layout_mode(tab)
+end
+
+function M.snapshot_layout_state(tab)
+	tab = current_tab(tab)
+	save_active_layout(tab)
+	return {
+		mode = M.layout_mode(tab),
+		layouts = vim.deepcopy(tab_layouts(tab)),
+	}
+end
+
+function M.restore_layout_state(snapshot, tab)
+	if type(snapshot) ~= "table" or type(snapshot.layouts) ~= "table" then
+		return false
+	end
+	tab = current_tab(tab)
+	if tab ~= vim.api.nvim_get_current_tabpage() then
+		return false
+	end
+
+	state.layouts[tab] = vim.deepcopy(snapshot.layouts)
+	local wanted_mode = snapshot.mode == "dual" and "dual" or "single"
+	if M.layout_mode(tab) ~= wanted_mode then
+		M.toggle_dual_mode()
+	end
+	state.layouts[tab] = vim.deepcopy(snapshot.layouts)
+	state.layout_modes[tab] = wanted_mode
+	local layout = active_layout(tab)
+	state.terminal_height = layout.terminal_height
+	if wanted_mode == "single" then
+		state.codex_width = layout.codex_width
+	else
+		M.ensure_code_window(tab)
+		dual_visible_widths(tab, true)
+	end
+	apply_tree_layout(tab)
+	M.reflow()
+	return true
 end
 
 function M.reset()
+	local tab = vim.api.nvim_get_current_tabpage()
 	local origin = vim.api.nvim_get_current_win()
-	local tree_win = M.ensure_tree()
-	M.ensure_code_window()
+	local mode = M.layout_mode(tab)
+	state.layouts[tab] = state.layouts[tab] or {}
+	state.layouts[tab][mode] = default_layout(mode)
+	local layout = active_layout(tab)
+	state.terminal_height = layout.terminal_height
+	set_terminal_expansion(nil, tab)
 
-	if tree_win then
-		pcall(vim.api.nvim_win_set_width, tree_win, M.defaults.tree_width)
+	if mode == "dual" then
+		M.ensure_code_window(tab)
+		local left = M.find_code_window(tab, "left")
+		local right = M.find_code_window(tab, "right")
+		close_extra_code_windows(tab, { left, right })
+		close_tree()
+		dual_visible_widths(tab, true)
+	else
+		local code_win = M.ensure_code_window(tab)
+		close_extra_code_windows(tab, { code_win })
+		state.codex_width = layout.codex_width
+		local tree_win = M.ensure_tree()
+		if tree_win then
+			pcall(vim.api.nvim_win_set_width, tree_win, layout.tree_width)
+		end
 	end
 
-	state.terminal_height = M.defaults.terminal_height
-	state.terminal_expansion = nil
-	state.codex_width = M.defaults.codex_width
 	M.reflow()
-
 	if vim.api.nvim_win_is_valid(origin) then
 		vim.api.nvim_set_current_win(origin)
+	else
+		local target = M.find_code_window(tab, "last") or M.find_code_window(tab)
+		if target then
+			vim.api.nvim_set_current_win(target)
+		end
 	end
 end
 
@@ -1220,12 +1777,15 @@ vim.api.nvim_create_autocmd("WinEnter", {
 	callback = function()
 		local win = vim.api.nvim_get_current_win()
 		local buf = vim.api.nvim_win_get_buf(win)
+		local tab = vim.api.nvim_get_current_tabpage()
+		if is_code_window(win, tab) then
+			state.last_code_windows[tab] = win
+		end
 		local kind = stored_window_group(win)
 		if not kind and is_floating(win) then
 			kind = M.window_group(win)
 		end
 		if kind == "terminal" or kind == "codex" then
-			local tab = vim.api.nvim_get_current_tabpage()
 			state.front_panel[tab] = kind
 			remember_panel_buffer(kind, buf, tab)
 		end

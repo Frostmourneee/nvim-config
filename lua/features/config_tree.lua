@@ -111,6 +111,50 @@ local function panel_snapshot(tab, current_win)
 	return result
 end
 
+local function code_pane_snapshot(tab)
+	local result = {}
+	for _, win in ipairs(workspace_layout.list_code_windows(tab)) do
+		local cursor = vim.api.nvim_win_get_cursor(win)
+		local view = vim.api.nvim_win_call(win, vim.fn.winsaveview)
+		table.insert(result, {
+			window = win,
+			buffer = vim.api.nvim_win_get_buf(win),
+			cursor = cursor,
+			view = view,
+		})
+	end
+	return result
+end
+
+local function restore_code_panes(state)
+	if #(state.code_panes or {}) == 0
+		and state.origin_code_win
+		and vim.api.nvim_win_is_valid(state.origin_code_win)
+		and state.origin_code_buf
+		and vim.api.nvim_buf_is_valid(state.origin_code_buf)
+	then
+		vim.api.nvim_win_set_buf(state.origin_code_win, state.origin_code_buf)
+		return
+	end
+	for _, pane in ipairs(state.code_panes or {}) do
+		if pane.window
+			and vim.api.nvim_win_is_valid(pane.window)
+			and pane.buffer
+			and vim.api.nvim_buf_is_valid(pane.buffer)
+		then
+			vim.api.nvim_win_set_buf(pane.window, pane.buffer)
+			if pane.view then
+				pcall(vim.api.nvim_win_call, pane.window, function()
+					vim.fn.winrestview(pane.view)
+				end)
+			end
+			if pane.cursor then
+				pcall(vim.api.nvim_win_set_cursor, pane.window, pane.cursor)
+			end
+		end
+	end
+end
+
 local function snapshot()
 	local api = require("nvim-tree.api")
 	local core = require("nvim-tree.core")
@@ -137,6 +181,9 @@ local function snapshot()
 		origin_win = origin_win,
 		origin_code_win = code_win,
 		origin_code_buf = code_win and vim.api.nvim_win_get_buf(code_win) or nil,
+		code_panes = code_pane_snapshot(origin_tab),
+		layout_mode = workspace_layout.layout_mode(origin_tab),
+		layout_state = workspace_layout.snapshot_layout_state(origin_tab),
 		panels = panel_snapshot(origin_tab, origin_win),
 	}
 end
@@ -155,14 +202,16 @@ local function open_workspace(options)
 
 	-- :edit reuses an unmodified unnamed buffer. Put a disposable empty buffer
 	-- in the code window so the original one can still be restored afterward.
-	if state.origin_code_win
-		and vim.api.nvim_win_is_valid(state.origin_code_win)
-		and state.origin_code_buf
-		and workspace_layout.is_empty_code_buffer(state.origin_code_buf)
-	then
-		local scratch = vim.api.nvim_create_buf(true, false)
-		state.workspace_buffers[scratch] = true
-		vim.api.nvim_win_set_buf(state.origin_code_win, scratch)
+	for _, pane in ipairs(state.code_panes or {}) do
+		if pane.window
+			and vim.api.nvim_win_is_valid(pane.window)
+			and pane.buffer
+			and workspace_layout.is_empty_code_buffer(pane.buffer)
+		then
+			local scratch = vim.api.nvim_create_buf(true, false)
+			state.workspace_buffers[scratch] = true
+			vim.api.nvim_win_set_buf(pane.window, scratch)
+		end
 	end
 
 	api.tree.open({ path = options.root })
@@ -183,6 +232,8 @@ local function open_workspace(options)
 
 	if state.width then
 		api.tree.resize({ absolute = state.width })
+	else
+		workspace_layout.apply_tree_width(state.workspace_tab)
 	end
 end
 
@@ -250,13 +301,7 @@ local function close_workspace_code_buffers(state)
 		return false
 	end
 
-	if state.origin_code_win
-		and vim.api.nvim_win_is_valid(state.origin_code_win)
-		and state.origin_code_buf
-		and vim.api.nvim_buf_is_valid(state.origin_code_buf)
-	then
-		vim.api.nvim_win_set_buf(state.origin_code_win, state.origin_code_buf)
-	end
+	restore_code_panes(state)
 
 	for _, buf in ipairs(temporary) do
 		if vim.api.nvim_buf_is_valid(buf) then
@@ -336,6 +381,7 @@ local function restore_workspace(state)
 	if state.origin_tab and vim.api.nvim_tabpage_is_valid(state.origin_tab) then
 		vim.api.nvim_set_current_tabpage(state.origin_tab)
 	end
+	workspace_layout.restore_layout_state(state.layout_state, state.origin_tab)
 
 	if vim.fn.isdirectory(root) ~= 1 then
 		root = state.cwd
@@ -355,15 +401,11 @@ local function restore_workspace(state)
 
 	if state.width then
 		api.tree.resize({ absolute = state.width })
+	else
+		workspace_layout.apply_tree_width(state.origin_tab)
 	end
 
-	if state.origin_code_win
-		and vim.api.nvim_win_is_valid(state.origin_code_win)
-		and state.origin_code_buf
-		and vim.api.nvim_buf_is_valid(state.origin_code_buf)
-	then
-		vim.api.nvim_win_set_buf(state.origin_code_win, state.origin_code_buf)
-	end
+	restore_code_panes(state)
 
 	if state.cwd and vim.fn.isdirectory(state.cwd) == 1 then
 		vim.cmd("cd " .. vim.fn.fnameescape(state.cwd))

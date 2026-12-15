@@ -401,18 +401,29 @@ end, {
 	desc = "Create new Codex buffer",
 })
 
+map("n", "<leader><leader>d", function()
+	workspace_layout.toggle_dual_mode()
+end, {
+	desc = "Toggle single/dual code layout",
+})
+
 map("n", "<leader><leader>r", function()
 	local origin = vim.api.nvim_get_current_win()
 	local cursor = vim.api.nvim_win_get_cursor(origin)
 	local view = vim.fn.winsaveview()
 
 	workspace_layout.reset()
+	local restore_win = vim.api.nvim_win_is_valid(origin)
+		and origin
+		or vim.api.nvim_get_current_win()
 	create_panel("codex")
 
-	if vim.api.nvim_win_is_valid(origin) then
-		vim.api.nvim_set_current_win(origin)
-		pcall(vim.fn.winrestview, view)
-		pcall(vim.api.nvim_win_set_cursor, origin, cursor)
+	if vim.api.nvim_win_is_valid(restore_win) then
+		vim.api.nvim_set_current_win(restore_win)
+		if restore_win == origin then
+			pcall(vim.fn.winrestview, view)
+			pcall(vim.api.nvim_win_set_cursor, origin, cursor)
+		end
 	end
 end, {
 	desc = "Reset workspace layout and open Codex without changing focus",

@@ -37,7 +37,12 @@ end
 
 local function from_code_window(open_picker)
 	return function()
-		local code_win = workspace_layout.ensure_code_window()
+		local current_group = workspace_layout.window_group(vim.api.nvim_get_current_win())
+		local options = {}
+		if current_group ~= "code" and workspace_layout.is_dual_mode() then
+			options.target = "left"
+		end
+		local code_win = workspace_layout.target_code_window(options)
 		if code_win then
 			vim.api.nvim_set_current_win(code_win)
 		end

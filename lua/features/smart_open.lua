@@ -351,7 +351,7 @@ function M.open(default_callback)
 		return
 	end
 
-	if not workspace_layout.edit_file(path, false) then
+	if not workspace_layout.edit_file(path, false, { target = "left" }) then
 		return
 	end
 

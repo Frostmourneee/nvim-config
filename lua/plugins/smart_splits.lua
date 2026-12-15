@@ -38,13 +38,42 @@ end
 map("n", "<leader><leader>i", smart_splits.move_cursor_up, {
 	desc = "Move to window above",
 })
-map("n", "<leader><leader>j", smart_splits.move_cursor_left, {
+
+local function move_left()
+	local tab = vim.api.nvim_get_current_tabpage()
+	if workspace_layout.is_dual_mode(tab)
+		and workspace_layout.window_group(vim.api.nvim_get_current_win()) == "code"
+	then
+		local left = workspace_layout.find_code_window(tab, "left")
+		if left and left ~= vim.api.nvim_get_current_win() then
+			vim.api.nvim_set_current_win(left)
+		end
+		return
+	end
+	smart_splits.move_cursor_left()
+end
+
+local function move_right()
+	local tab = vim.api.nvim_get_current_tabpage()
+	if workspace_layout.is_dual_mode(tab)
+		and workspace_layout.window_group(vim.api.nvim_get_current_win()) == "code"
+	then
+		local right = workspace_layout.find_code_window(tab, "right")
+		if right and right ~= vim.api.nvim_get_current_win() then
+			vim.api.nvim_set_current_win(right)
+		end
+		return
+	end
+	smart_splits.move_cursor_right()
+end
+
+map({ "n", "x" }, "<A-j>", move_left, {
 	desc = "Move to window on the left",
 })
 map("n", "<leader><leader>k", smart_splits.move_cursor_down, {
 	desc = "Move to window below",
 })
-map("n", "<leader><leader>l", smart_splits.move_cursor_right, {
+map({ "n", "x" }, "<A-l>", move_right, {
 	desc = "Move to window on the right",
 })
 
@@ -79,6 +108,9 @@ local function resize(direction, fallback)
 		local amount = vim.v.count1 * 3
 
 		if workspace_layout.resize_managed_float(direction, amount) then
+			return
+		end
+		if workspace_layout.resize_dual_code_panes(direction, amount) then
 			return
 		end
 
