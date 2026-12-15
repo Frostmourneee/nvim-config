@@ -51,7 +51,7 @@ map("n", "<leader>va", "gg0vG$", {
 map("n", "<C-A-s>", function()
 	require("features.config_tree").toggle()
 end, {
-	desc = "Toggle temporary Neovim settings workspace and preserve panels",
+	desc = "Toggle Neovim settings tree and restore temporary buffers",
 })
 
 map("t", "<Esc>", "<C-\\><C-n>", {

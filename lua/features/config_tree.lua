@@ -19,7 +19,6 @@ local function code_buffer_snapshot()
 
 	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
 		if vim.api.nvim_buf_is_valid(buf)
-			and vim.bo[buf].buflisted
 			and workspace_layout.buffer_group(buf) == "code"
 		then
 			result[buf] = true
@@ -125,6 +124,7 @@ local function snapshot()
 
 	local origin_tab = vim.api.nvim_get_current_tabpage()
 	local origin_win = vim.api.nvim_get_current_win()
+	local code_win = workspace_layout.find_code_window(origin_tab)
 
 	return {
 		root = core.get_cwd() or vim.fn.getcwd(),
@@ -135,6 +135,8 @@ local function snapshot()
 		selected_path = selected and selected.absolute_path or nil,
 		origin_tab = origin_tab,
 		origin_win = origin_win,
+		origin_code_win = code_win,
+		origin_code_buf = code_win and vim.api.nvim_win_get_buf(code_win) or nil,
 		panels = panel_snapshot(origin_tab, origin_win),
 	}
 end
@@ -143,19 +145,28 @@ local function open_workspace(options)
 	local api = require("nvim-tree.api")
 	local state = snapshot()
 	state.initial_code_buffers = code_buffer_snapshot()
-
-	vim.cmd("tabnew")
-	-- :tabnew copies window-local variables from the focused window. Claim the
-	-- new empty window before layout repair can mistake it for another tree.
-	workspace_layout.claim_code_window()
-	state.workspace_tab = vim.api.nvim_get_current_tabpage()
+	state.mode = "in_place"
+	state.workspace_tab = state.origin_tab
 	state.workspace_id = options.id
 	state.workspace_buffers = {
 		[vim.api.nvim_get_current_buf()] = true,
 	}
 	set_state(state)
 
+	-- :edit reuses an unmodified unnamed buffer. Put a disposable empty buffer
+	-- in the code window so the original one can still be restored afterward.
+	if state.origin_code_win
+		and vim.api.nvim_win_is_valid(state.origin_code_win)
+		and state.origin_code_buf
+		and workspace_layout.is_empty_code_buffer(state.origin_code_buf)
+	then
+		local scratch = vim.api.nvim_create_buf(true, false)
+		state.workspace_buffers[scratch] = true
+		vim.api.nvim_win_set_buf(state.origin_code_win, scratch)
+	end
+
 	api.tree.open({ path = options.root })
+	api.tree.change_root(options.root)
 	api.tree.collapse_all()
 
 	if options.selected_path then
@@ -173,15 +184,15 @@ local function open_workspace(options)
 	if state.width then
 		api.tree.resize({ absolute = state.width })
 	end
-
-	local workspace_win = vim.api.nvim_get_current_win()
-	restore_panels(state, state.workspace_tab)
-	if vim.api.nvim_win_is_valid(workspace_win) then
-		vim.api.nvim_set_current_win(workspace_win)
-	end
 end
 
-local function close_workspace_tab(state)
+-- States created before the in-place workspace change can survive :ReloadConfig.
+-- Close their temporary tab once, then restore them through the common path.
+local function close_legacy_workspace_tab(state)
+	if state.mode == "in_place" then
+		return true
+	end
+
 	local workspace_tab = state.workspace_tab or state.settings_tab
 
 	if not workspace_tab
@@ -211,9 +222,10 @@ local function close_workspace_code_buffers(state)
 	if type(state.workspace_buffers) ~= "table"
 		or type(state.initial_code_buffers) ~= "table"
 	then
-		return
+		return true
 	end
 
+	local temporary = {}
 	local preserved = {}
 
 	for buf in pairs(state.workspace_buffers) do
@@ -221,6 +233,33 @@ local function close_workspace_code_buffers(state)
 			and vim.api.nvim_buf_is_valid(buf)
 			and workspace_layout.buffer_group(buf) == "code"
 		then
+			table.insert(temporary, buf)
+			if vim.bo[buf].modified then
+				local name = vim.api.nvim_buf_get_name(buf)
+				table.insert(preserved, name ~= "" and name or "[No Name]")
+			end
+		end
+	end
+
+	if #preserved > 0 then
+		vim.notify(
+			"Save or discard temporary changes before leaving:\n"
+				.. table.concat(preserved, "\n"),
+			vim.log.levels.WARN
+		)
+		return false
+	end
+
+	if state.origin_code_win
+		and vim.api.nvim_win_is_valid(state.origin_code_win)
+		and state.origin_code_buf
+		and vim.api.nvim_buf_is_valid(state.origin_code_buf)
+	then
+		vim.api.nvim_win_set_buf(state.origin_code_win, state.origin_code_buf)
+	end
+
+	for _, buf in ipairs(temporary) do
+		if vim.api.nvim_buf_is_valid(buf) then
 			local name = vim.api.nvim_buf_get_name(buf)
 			if name == "" then
 				name = "[No Name]"
@@ -238,7 +277,10 @@ local function close_workspace_code_buffers(state)
 			"Some temporary code buffers were preserved:\n" .. table.concat(preserved, "\n"),
 			vim.log.levels.WARN
 		)
+		return false
 	end
+
+	return true
 end
 
 local function restore_open_directories(api, paths)
@@ -315,6 +357,14 @@ local function restore_workspace(state)
 		api.tree.resize({ absolute = state.width })
 	end
 
+	if state.origin_code_win
+		and vim.api.nvim_win_is_valid(state.origin_code_win)
+		and state.origin_code_buf
+		and vim.api.nvim_buf_is_valid(state.origin_code_buf)
+	then
+		vim.api.nvim_win_set_buf(state.origin_code_win, state.origin_code_buf)
+	end
+
 	if state.cwd and vim.fn.isdirectory(state.cwd) == 1 then
 		vim.cmd("cd " .. vim.fn.fnameescape(state.cwd))
 	end
@@ -343,11 +393,13 @@ local function toggle(options)
 		return
 	end
 
-	if not close_workspace_tab(state) then
+	if not close_legacy_workspace_tab(state) then
 		return
 	end
 
-	close_workspace_code_buffers(state)
+	if not close_workspace_code_buffers(state) then
+		return
+	end
 	set_state(nil)
 	restore_workspace(state)
 
@@ -374,8 +426,7 @@ function M.toggle_skills()
 
 	toggle({
 		id = "skills",
-		root = vim.fn.expand("~"),
-		selected_path = skills_dir,
+		root = skills_dir,
 	})
 end
 
