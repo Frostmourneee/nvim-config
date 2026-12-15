@@ -11,8 +11,8 @@ M.defaults = {
 	terminal_height = math.max(1, scrolloff - 1),
 	codex_width = 75,
 	dual_tree_width = 20,
-	dual_left_width = 81,
-	dual_right_width = 81,
+	dual_left_width = 71,
+	dual_right_width = 91,
 }
 
 local state_key = "__workspace_layout_state"
