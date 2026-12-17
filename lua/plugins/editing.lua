@@ -24,6 +24,16 @@ require("nvim-autopairs").setup({
 	map_cr = true,
 })
 
+local treesj = require("treesj")
+treesj.setup({
+	use_default_keymaps = false,
+	max_join_length = 10000,
+})
+
+vim.keymap.set("n", "<leader>ta", treesj.toggle, {
+	desc = "Toggle argument list between one and multiple lines",
+})
+
 local flash = require("flash")
 flash.setup({})
 

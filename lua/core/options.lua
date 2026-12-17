@@ -10,9 +10,10 @@ end
 vim.opt.confirm = true
 vim.opt.swapfile = true
 
-vim.opt.number = false
+vim.opt.number = true
 vim.opt.relativenumber = true
-vim.opt.statuscolumn = "%s %{v:relnum} "
+vim.opt.statuscolumn =
+	"%s %{%v:relnum == 0 ? '%#CursorLineNr#' . v:lnum . '%*' : v:relnum%} "
 vim.opt.signcolumn = "yes"
 
 vim.opt.shiftwidth = 4

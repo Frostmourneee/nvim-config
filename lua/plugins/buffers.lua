@@ -124,7 +124,7 @@ local function jump_to_code_buffer(index)
 	end
 
 	return workspace_layout.show_code_buffer(target, {
-		target = "left",
+		target = "right",
 		focus_existing = false,
 	})
 end
@@ -199,7 +199,7 @@ for index = 1, 9 do
 	vim.keymap.set("n", code_key, function()
 		jump_to_code_buffer(target_index)
 	end, {
-		desc = ("Jump from a panel to left code buffer %d"):format(index),
+		desc = ("Jump from a panel to primary code buffer %d"):format(index),
 	})
 end
 

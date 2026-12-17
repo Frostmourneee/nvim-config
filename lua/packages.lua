@@ -10,6 +10,7 @@ vim.pack.add({
 		version = vim.version.range("1.*"),
 	},
 	{ src = "https://github.com/nvim-treesitter/nvim-treesitter" },
+	{ src = "https://github.com/Wansmer/treesj" },
 	{ src = "https://github.com/folke/flash.nvim" },
 	{ src = "https://github.com/windwp/nvim-autopairs" },
 	{ src = "https://github.com/MeanderingProgrammer/render-markdown.nvim" },

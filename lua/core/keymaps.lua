@@ -112,6 +112,15 @@ map("n", "<leader>R", "<cmd>ReloadConfig<CR>", {
 	desc = "Reload Neovim configuration",
 })
 
+-- Remove the previous binding when reloading an existing session.
+pcall(vim.keymap.del, "n", "<leader>(")
+
+map("n", "<leader>cb", function()
+	require("features.wrap_call_argument").wrap()
+end, {
+	desc = "Wrap current function-call argument in parentheses",
+})
+
 -- Remove the old free-form split mappings when reloading an existing session.
 for _, key in ipairs({
 	"<leader>sd",

@@ -1,0 +1,74 @@
+local M = {}
+
+local argument_list_types = {
+	argument_list = true,
+	arguments = true,
+}
+
+local call_types = {
+	call = true,
+	call_expression = true,
+}
+
+local function argument_at_cursor()
+	local ok, node = pcall(vim.treesitter.get_node, {
+		bufnr = 0,
+		ignore_injections = false,
+	})
+	if not ok or node == nil then
+		return nil
+	end
+
+	while node ~= nil do
+		local parent = node:parent()
+		if parent == nil then
+			return nil
+		end
+
+		if argument_list_types[parent:type()] then
+			local call = parent:parent()
+			if call ~= nil and call_types[call:type()] then
+				return node
+			end
+		end
+
+		node = parent
+	end
+
+	return nil
+end
+
+function M.wrap()
+	local node = argument_at_cursor()
+	if node == nil then
+		return
+	end
+
+	local bufnr = vim.api.nvim_get_current_buf()
+	local start_row, start_col, end_row, end_col = node:range()
+	local text = vim.api.nvim_buf_get_text(
+		bufnr,
+		start_row,
+		start_col,
+		end_row,
+		end_col,
+		{}
+	)
+	if #text == 0 then
+		return
+	end
+
+	text[1] = "(" .. text[1]
+	text[#text] = text[#text] .. ")"
+	vim.api.nvim_buf_set_text(
+		bufnr,
+		start_row,
+		start_col,
+		end_row,
+		end_col,
+		text
+	)
+	vim.api.nvim_win_set_cursor(0, { start_row + 1, start_col })
+end
+
+return M

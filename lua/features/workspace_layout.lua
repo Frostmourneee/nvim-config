@@ -800,7 +800,7 @@ function M.show_code_buffer(buf, options)
 
 	options = options or {}
 	local tab = current_tab(options.tab)
-	if options.focus_existing ~= false then
+	if options.focus_existing == true then
 		local visible = managed_code_window_for_buffer(buf, tab)
 		if visible then
 			vim.api.nvim_set_current_win(visible)

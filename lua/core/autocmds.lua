@@ -1,4 +1,5 @@
-local number_statuscolumn = "%s %{v:relnum} "
+local number_statuscolumn =
+	"%s %{%v:relnum == 0 ? '%#CursorLineNr#' . v:lnum . '%*' : v:relnum%} "
 
 local prose_filetypes = {
 	markdown = true,
@@ -32,7 +33,7 @@ local function configure_window(win)
 	local filetype = vim.api.nvim_get_option_value("filetype", { buf = buf })
 	local is_normal_buffer = buftype == "" and filetype ~= "NvimTree"
 
-	vim.api.nvim_set_option_value("number", false, {
+	vim.api.nvim_set_option_value("number", is_normal_buffer, {
 		scope = "local",
 		win = win,
 	})
