@@ -66,6 +66,10 @@ map("n", "<leader>w", "<cmd>write<CR>", {
 	desc = "Write buffer",
 })
 
+map("n", "<leader>W", "<cmd>wall<CR>", {
+	desc = "Write all changed buffers",
+})
+
 map("n", "<leader>tw", function()
 	local enabled = not vim.wo.wrap
 
@@ -119,6 +123,12 @@ map("n", "<leader>cb", function()
 	require("features.wrap_call_argument").wrap()
 end, {
 	desc = "Wrap current function-call argument in parentheses",
+})
+
+map("n", "<leader>cc", function()
+	require("features.wrap_call_argument").select()
+end, {
+	desc = "Select current function-call argument",
 })
 
 -- Remove the old free-form split mappings when reloading an existing session.

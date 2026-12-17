@@ -129,7 +129,9 @@ pcall(vim.keymap.del, "n", "<leader>t")
 
 vim.keymap.set("n", "<leader>of", function()
 	local file = vim.fs.normalize(vim.api.nvim_buf_get_name(0))
-	local cwd = vim.fs.normalize(vim.fn.getcwd())
+	-- Code panes can have different window-local directories in dual mode.
+	-- The global cwd is the workspace root that nvim-tree must stay within.
+	local cwd = vim.fs.normalize(vim.fn.getcwd(-1, -1))
 	local cwd_prefix = cwd == "/" and cwd or cwd .. "/"
 
 	if file == "." or (file ~= cwd and not vim.startswith(file, cwd_prefix)) then
