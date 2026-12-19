@@ -1,5 +1,6 @@
 local hover_navigation = require("lsp.hover_navigation")
 local document_highlight = require("lsp.document_highlight")
+local rename = require("lsp.rename")
 
 local function set_lsp_keymaps(bufnr)
 	local function map(lhs, rhs, desc)
@@ -12,7 +13,7 @@ local function set_lsp_keymaps(bufnr)
 
 	map("gd", vim.lsp.buf.definition, "Go to definition")
 	map("gi", vim.lsp.buf.implementation, "Go to implementation")
-	map("<leader>r", vim.lsp.buf.rename, "Rename symbol")
+	map("<leader>r", rename.rename, "Rename symbol")
 
 	map("<leader>d", hover_navigation.show, "Show documentation")
 
