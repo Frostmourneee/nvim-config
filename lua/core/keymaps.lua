@@ -116,6 +116,24 @@ map("n", "<leader>R", "<cmd>ReloadConfig<CR>", {
 	desc = "Reload Neovim configuration",
 })
 
+map("n", "g(", function()
+	require("features.call_navigation").to_start()
+end, {
+	desc = "Go to start of containing function call",
+})
+
+map("n", "g)", function()
+	require("features.call_navigation").to_end()
+end, {
+	desc = "Go to end of containing function call",
+})
+
+map("n", "<leader>co", function()
+	require("features.choose_object").select()
+end, {
+	desc = "Select whitespace-bounded Tree-sitter object",
+})
+
 -- Remove the previous binding when reloading an existing session.
 pcall(vim.keymap.del, "n", "<leader>(")
 
