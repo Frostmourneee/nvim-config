@@ -14,6 +14,7 @@ local function set_lsp_keymaps(bufnr)
 	map("gd", vim.lsp.buf.definition, "Go to definition")
 	map("gi", vim.lsp.buf.implementation, "Go to implementation")
 	map("<leader>r", rename.rename, "Rename symbol")
+	map("<leader>tc", rename.toggle_case, "Toggle first letter case")
 
 	map("<leader>d", hover_navigation.show, "Show documentation")
 
@@ -40,6 +41,7 @@ for _, lhs in ipairs({
 	"gd",
 	"gi",
 	"<leader>r",
+	"<leader>tc",
 	"<leader>d",
 	"<leader>f",
 	"<leader>e",

@@ -48,4 +48,19 @@ function M.rename()
 	end)
 end
 
+function M.toggle_case()
+	local current_name = vim.fn.expand("<cword>")
+	if current_name == "" then
+		vim.lsp.buf.rename()
+		return
+	end
+
+	local first = vim.fn.strcharpart(current_name, 0, 1)
+	local lower = vim.fn.tolower(first)
+	local upper = vim.fn.toupper(first)
+	local toggled = first == lower and upper or lower
+
+	vim.lsp.buf.rename(toggled .. vim.fn.strcharpart(current_name, 1))
+end
+
 return M
